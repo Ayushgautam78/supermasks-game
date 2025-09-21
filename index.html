@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SuperMasks Quest</title>
+<style>
+body {
+  margin:0; font-family: Arial;
+  display:flex; flex-direction: column; align-items:center;
+  background-color:black; color:white;
+}
+
+/* Info Area */
+#infoBoard {
+  width: 100%;
+  padding: 10px;
+  display: flex;
+  justify-content: space-around;
+  background-color: #007FFF; /* Azure color */
+  color: white;
+  border-bottom: 2px solid #333;
+}
+
+/* Info texts */
+#scoreBoard, #movesBoard, #levelBoard, #targetBoard {
+  font-size:18px; margin:4px;
+}
+
+/* Grid Board */
+#board {
+  display:grid;
+  grid-template-columns: repeat(8, 50px);
+  grid-template-rows: repeat(8, 50px);
+  gap:2px;
+  margin-top:15px; padding:2px;
+  position:relative;
+  background: url('images/background.png') no-repeat center center;
+  background-size: cover;
+  z-index:1;
+}
+
+/* Tiles */
+.tile {
+  width:50px; height:50px;
+  background-size: cover;
+  background-position:center;
+  border-radius:6px;
+  border:1px solid #333;
+  cursor:pointer;
+  transition: transform 0.3s;
+  position: relative;
+  z-index:2;
+}
+.fade-out { animation: fade 0.3s forwards; }
+@keyframes fade { to { transform: scale(0); opacity:0; } }
+
+/* Level Complete Popup */
+#levelCompletePopup {
+  position: fixed; top:50%; left:50%;
+  transform: translate(-50%, -50%);
+  background:white; color:black;
+  padding:30px; border-radius:10px;
+  display:none; text-align:center; z-index:100;
+}
+#levelCompletePopup button {
+  padding:10px 20px; font-size:18px; margin-top:10px; cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<h1>SuperMasks Game by Ayush</h1>
+
+<div id="infoBoard">
+  <div id="levelBoard">Level: 1</div>
+  <div id="scoreBoard">Current Score: 0</div>
+  <div id="targetBoard">Target Score: 200</div>
+  <div id="movesBoard">Moves Left: 20</div>
+</div>
+
+<div id="board"></div>
+
+<div id="levelCompletePopup">
+  <h2 id="popupTitle">🎉 Congratulations! 🎉</h2>
+  <p id="popupMessage">Level Complete!</p>
+  <button id="nextLevelBtn">OK</button>
+</div>
+
+<script>
+const rows=8, cols=8;
+const candies=['candy1.png','candy2.png','candy3.png','candy4.png'];
+let board=[], tiles=[];
+let score=0, movesLeft=20, currentLevel=0;
+const levels=[
+  {moves:20,target:200},{moves:25,target:250},{moves:30,target:310},{moves:35,target:370},
+  {moves:40,target:440},{moves:45,target:510},{moves:50,target:590},{moves:55,target:670},
+  {moves:60,target:760},{moves:65,target:860}
+];
+
+const boardDiv=document.getElementById('board');
+for(let r=0;r<rows;r++){
+  let row=[];
+  for(let c=0;c<cols;c++){
+    const tile=document.createElement('div');
+    tile.classList.add('tile');
+    tile.dataset.row=r; tile.dataset.col=c;
+    const candy=candies[Math.floor(Math.random()*candies.length)];
+    tile.style.backgroundImage=`url('images/${candy}')`;
+    boardDiv.appendChild(tile);
+    row.push(tile);
+  }
+  board.push(row);
+}
+tiles=board.flat();
+
+let currTile=null, otherTile=null;
+tiles.forEach(t=>{
+  t.draggable=true;
+  t.addEventListener('dragstart',()=>{currTile=t;});
+  t.addEventListener('dragover', e=>e.preventDefault());
+  t.addEventListener('drop', ()=>{otherTile=t; animateSwap(currTile, otherTile, handlePostSwap);});
+  t.addEventListener('touchstart', e=>{currTile=t;});
+  t.addEventListener('touchend', e=>{
+    const touch= e.changedTouches[0];
+    const targetTile=document.elementFromPoint(touch.clientX,touch.clientY);
+    if(targetTile && targetTile.classList.contains('tile')){ otherTile=targetTile; animateSwap(currTile, otherTile, handlePostSwap);}
+  });
+});
+
+function animateSwap(tile1,tile2,callback){
+  const rect1=tile1.getBoundingClientRect();
+  const rect2=tile2.getBoundingClientRect();
+  const dx=rect2.left-rect1.left;
+  const dy=rect2.top-rect1.top;
+  tile1.style.transform=`translate(${dx}px,${dy}px)`;
+  tile2.style.transform=`translate(${-dx}px,${-dy}px)`;
+  setTimeout(()=>{
+    const temp=tile1.style.backgroundImage;
+    tile1.style.backgroundImage=tile2.style.backgroundImage;
+    tile2.style.backgroundImage=temp;
+    tile1.style.transform=''; tile2.style.transform='';
+    if(callback) callback();
+  },300);
+}
+
+function handlePostSwap(){
+  movesLeft--; updateMovesDisplay();
+  processCascades();
+}
+
+function processCascades(){
+  let foundMatch = clearMatches(true);
+  if(foundMatch){ setTimeout(processCascades,350); }
+  else{ currTile=null; otherTile=null; if(movesLeft<=0) checkLevelComplete(); }
+}
+
+function playComboSound(length){
+  let soundFile='';
+  if(length<3) soundFile='music/empty.mpeg';
+  else if(length===3 || length===4) soundFile='music/combo.mpeg';
+  else if(length>=5) soundFile='music/big_combo.mpeg';
+  new Audio(soundFile).play();
+}
+
+function clearMatches(fromPlayer=false){
+  let foundMatch=false; let allMatches=[];
+  for(let r=0;r<rows;r++){
+    let match=[board[r][0]];
+    for(let c=1;c<cols;c++){
+      if(board[r][c].style.backgroundImage===match[0].style.backgroundImage && match[0].style.backgroundImage!=="") match.push(board[r][c]);
+      else { if(match.length>=3) allMatches.push([...match]); match=[board[r][c]]; }
+    } if(match.length>=3) allMatches.push([...match]);
+  }
+  for(let c=0;c<cols;c++){
+    let match=[board[0][c]];
+    for(let r=1;r<rows;r++){
+      if(board[r][c].style.backgroundImage===match[0].style.backgroundImage && match[0].style.backgroundImage!=="") match.push(board[r][c]);
+      else { if(match.length>=3) allMatches.push([...match]); match=[board[r][c]]; }
+    } if(match.length>=3) allMatches.push([...match]);
+  }
+  allMatches.forEach(match=>{
+    match.forEach(t=>animateTile(t));
+    if(fromPlayer) calculateScore(match.length);
+    foundMatch=true;
+  });
+  document.getElementById('scoreBoard').innerText="Current Score: "+score;
+  document.getElementById('targetBoard').innerText="Target Score: "+levels[currentLevel].target;
+  return foundMatch;
+}
+
+function animateTile(tile){
+  tile.classList.add('fade-out');
+  setTimeout(()=>{
+    const randCandy=candies[Math.floor(Math.random()*candies.length)];
+    tile.style.backgroundImage=`url('images/${randCandy}')`;
+    tile.classList.remove('fade-out');
+  },300);
+}
+
+function calculateScore(length){
+  let points=0;
+  if(length===3) points=10;
+  else if(length===4) points=20;
+  else if(length>=5) points=50;
+  playComboSound(length);
+  score+=points;
+  document.getElementById('scoreBoard').innerText="Current Score: "+score;
+  if(score >= levels[currentLevel].target) showLevelCompletePopup();
+}
+
+function updateMovesDisplay(){ document.getElementById('movesBoard').innerText="Moves Left: "+movesLeft; }
+
+function showLevelCompletePopup(){
+  document.getElementById('levelCompletePopup').style.display='block';
+  document.getElementById('popupMessage').innerText="You completed Level "+(currentLevel+1);
+}
+
+document.getElementById('nextLevelBtn').addEventListener('click',()=>{
+  document.getElementById('levelCompletePopup').style.display='none';
+  currentLevel++;
+  if(currentLevel>=levels.length){ alert("You have completed the whole game! 🎉"); return; }
+  score=0;
+  movesLeft=levels[currentLevel].moves;
+  document.getElementById('levelBoard').innerText="Level: "+(currentLevel+1);
+  document.getElementById('scoreBoard').innerText="Current Score: "+score;
+  document.getElementById('targetBoard').innerText="Target Score: "+levels[currentLevel].target;
+  document.getElementById('movesBoard').innerText="Moves Left: "+movesLeft;
+});
+</script>
+
+</body>
+</html>
